@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d0f10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Lente PT — tradutor de câmera</title>
+<style>
+  :root{
+    --ink:#0d0f10;
+    --ink-2:#17191b;
+    --line:rgba(255,255,255,.12);
+    --cy:#00B7CC;
+    --cy-soft:rgba(0,183,204,.18);
+    --txt:#f2f5f6;
+    --mut:#8b9498;
+    --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-t:env(safe-area-inset-top,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:var(--ink);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+    overscroll-behavior:none}
+  body{overflow:hidden}
+
+  /* ---------- splash ---------- */
+  #splash{position:fixed;inset:0;z-index:99;background:var(--ink);display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:22px;transition:opacity .45s}
+  #splash.off{opacity:0;pointer-events:none}
+  .mark{width:76px;height:76px;border-radius:22px;border:1.5px solid var(--cy);
+    display:grid;place-items:center;position:relative;overflow:hidden}
+  .mark:after{content:"";position:absolute;left:0;right:0;height:1.5px;background:var(--cy);
+    box-shadow:0 0 14px var(--cy);animation:sweep 1.5s ease-in-out infinite}
+  @keyframes sweep{0%{top:8%}50%{top:88%}100%{top:8%}}
+  .mark span{font-size:26px;font-weight:700;letter-spacing:-1px;color:var(--cy)}
+  .wordmark{font-size:13px;letter-spacing:.32em;text-transform:uppercase;color:var(--mut)}
+  .bar{width:150px;height:2px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--cy);animation:fill 1.5s ease forwards}
+  @keyframes fill{to{width:100%}}
+
+  /* ---------- stage ---------- */
+  #stage{position:fixed;inset:0;background:#000}
+  video,#shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  #shot{display:none;z-index:2}
+  #layer{position:absolute;inset:0;z-index:3;pointer-events:none;display:none}
+  #layer.on{display:block}
+  .mask{position:absolute;border-radius:2px}
+  .tr{position:absolute;display:flex;line-height:1.06;white-space:pre-wrap;word-break:break-word;
+    overflow:hidden;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+  #layer.peek{opacity:0;transition:opacity .12s}
+
+  /* scan animation */
+  #scan{position:absolute;inset:0;z-index:4;display:none;pointer-events:none}
+  #scan.on{display:block}
+  #scan:before{content:"";position:absolute;left:0;right:0;height:2px;background:var(--cy);
+    box-shadow:0 0 22px 4px var(--cy-soft);animation:sweep2 1.15s cubic-bezier(.4,0,.6,1) infinite}
+  @keyframes sweep2{0%{top:0}50%{top:100%}100%{top:0}}
+
+  /* framing guides */
+  #guide{position:absolute;z-index:3;left:6%;right:6%;top:22%;bottom:30%;pointer-events:none;
+    transition:opacity .3s}
+  #guide i{position:absolute;width:26px;height:26px;border:2px solid rgba(255,255,255,.55)}
+  #guide i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0;border-radius:8px 0 0 0}
+  #guide i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0;border-radius:0 8px 0 0}
+  #guide i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0;border-radius:0 0 0 8px}
+  #guide i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0;border-radius:0 0 8px 0}
+  #guide.hide{opacity:0}
+
+  /* ---------- chrome ---------- */
+  #top{position:absolute;z-index:6;top:calc(var(--safe-t) + 12px);left:12px;right:12px;
+    display:flex;align-items:center;gap:8px}
+  .pill{display:flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:999px;
+    background:rgba(13,15,16,.66);backdrop-filter:blur(14px);border:1px solid var(--line);
+    font-size:12.5px;font-weight:500;letter-spacing:.01em}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--cy);box-shadow:0 0 8px var(--cy)}
+  .dot.warn{background:#e0a33e;box-shadow:0 0 8px #e0a33e}
+  .dot.err{background:#e05a5a;box-shadow:0 0 8px #e05a5a}
+  .route{margin-left:auto;color:var(--mut);font-variant-numeric:tabular-nums}
+  .route b{color:var(--txt);font-weight:600}
+
+  #bottom{position:absolute;z-index:6;left:0;right:0;bottom:0;padding:16px 16px calc(var(--safe-b) + 18px);
+    background:linear-gradient(to top,rgba(13,15,16,.92),rgba(13,15,16,0));
+    display:flex;flex-direction:column;gap:14px}
+  #modes{display:flex;gap:6px;padding:4px;border-radius:999px;background:rgba(23,25,27,.72);
+    backdrop-filter:blur(14px);border:1px solid var(--line);align-self:center}
+  #modes button{border:0;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;
+    font-weight:600;padding:8px 16px;border-radius:999px;transition:.18s}
+  #modes button[aria-pressed="true"]{background:var(--cy);color:#04252a}
+  #row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+  .ghost{justify-self:center;width:50px;height:50px;border-radius:16px;border:1px solid var(--line);
+    background:rgba(23,25,27,.72);backdrop-filter:blur(14px);color:var(--txt);display:grid;
+    place-items:center;font-size:11px;font-weight:600;line-height:1.15;text-align:center;padding:4px}
+  .ghost:active{transform:scale(.94)}
+  #shutter{justify-self:center;width:74px;height:74px;border-radius:50%;border:3px solid rgba(255,255,255,.85);
+    background:transparent;display:grid;place-items:center;padding:0}
+  #shutter i{width:58px;height:58px;border-radius:50%;background:var(--cy);transition:transform .12s}
+  #shutter:active i{transform:scale(.86)}
+  #shutter[disabled]{opacity:.45}
+  #shutter.live i{background:#e05a5a;border-radius:14px;width:30px;height:30px}
+  button{cursor:pointer;font-family:inherit}
+
+  /* sheet */
+  .fld{display:block;font-size:12px;color:var(--mut);margin-bottom:12px}
+  .fld input,.fld select{display:block;width:100%;margin-top:6px;height:44px;padding:0 12px;
+    border-radius:12px;border:1px solid var(--line);background:#0d0f10;color:var(--txt);
+    font:inherit;font-size:15px;appearance:none}
+  .fld.off{display:none}
+  .save{width:100%;height:48px;border-radius:14px;border:0;background:var(--cy);color:#04252a;
+    font:inherit;font-size:15px;font-weight:700}
+  #sheet,#cfg{position:absolute;z-index:7;left:0;right:0;bottom:0;transform:translateY(102%);
+    transition:transform .3s cubic-bezier(.3,.9,.3,1);background:var(--ink-2);
+    border-radius:22px 22px 0 0;border-top:1px solid var(--line);
+    padding:10px 18px calc(var(--safe-b) + 20px);max-height:64%;overflow:auto}
+  #sheet.up,#cfg.up{transform:translateY(0)}
+  .grab{width:38px;height:4px;border-radius:4px;background:rgba(255,255,255,.22);margin:0 auto 14px}
+  .blk{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .blk:last-child{border:0}
+  .blk .en{font-size:12px;color:var(--mut);margin-bottom:4px}
+  .blk .pt{font-size:15px;line-height:1.4}
+  .hint{font-size:12.5px;color:var(--mut);line-height:1.5}
+  #err{position:absolute;z-index:8;left:16px;right:16px;top:calc(var(--safe-t) + 58px);
+    background:rgba(224,90,90,.14);border:1px solid rgba(224,90,90,.45);color:#ffd7d7;
+    border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.45;display:none}
+  #err.on{display:block}
+  #err b{display:block;margin-bottom:3px;color:#fff}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="splash">
+  <div class="mark"><span>PT</span></div>
+  <div class="wordmark">Lente PT</div>
+  <div class="bar"><i></i></div>
+</div>
+
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <img id="shot" alt="">
+  <div id="guide"><i></i><i></i><i></i><i></i></div>
+  <div id="layer"></div>
+  <div id="scan"></div>
+
+  <div id="top">
+    <div class="pill"><span class="dot" id="dot"></span><span id="status">Iniciando câmera</span></div>
+    <div class="pill route">EN <b>→</b> PT</div>
+    <button class="pill" id="btnCfg" style="color:var(--txt)">API</button>
+  </div>
+
+  <div id="err"></div>
+
+  <div id="bottom">
+    <div id="modes">
+      <button id="mTap" aria-pressed="true">Tocar para traduzir</button>
+      <button id="mLive" aria-pressed="false">Contínuo</button>
+    </div>
+    <div id="row">
+      <button class="ghost" id="btnUp">Foto</button>
+      <button id="shutter"><i></i></button>
+      <button class="ghost" id="btnList">Texto</button>
+    </div>
+  </div>
+
+  <div id="sheet">
+    <div class="grab"></div>
+    <div id="sheetBody"><p class="hint">Nenhuma tradução ainda. Aponte a câmera para um texto em inglês e toque no botão.</p></div>
+  </div>
+
+  <div id="cfg" class="sheetbase">
+    <div class="grab"></div>
+    <p class="hint" style="margin:0 0 14px">Onde este app envia a imagem para ler e traduzir. Hospedado fora do Claude, ele precisa de uma chave sua ou de um proxy.</p>
+    <label class="fld">Serviço
+      <select id="cProv">
+        <option value="auto">Ambiente Claude (sem chave)</option>
+        <option value="gemini">Google Gemini (chave no navegador)</option>
+        <option value="anthropic">Anthropic direto (chave no navegador)</option>
+        <option value="proxy">Meu proxy / Cloud Function</option>
+      </select>
+    </label>
+    <label class="fld" id="fKey">Chave da API
+      <input id="cKey" type="password" placeholder="AIza… ou sk-ant-…" autocomplete="off">
+    </label>
+    <label class="fld" id="fModel">Modelo
+      <input id="cModel" type="text" placeholder="gemini-2.5-flash">
+    </label>
+    <label class="fld" id="fProxy">URL do proxy
+      <input id="cProxy" type="url" placeholder="https://…cloudfunctions.net/traduzir">
+    </label>
+    <button class="save" id="cSave">Salvar</button>
+    <p class="hint" style="margin-top:12px">Chave no navegador fica exposta a quem abrir o app. Use só para teste pessoal e restrinja a chave por domínio.</p>
+  </div>
+</div>
+
+<input id="file" type="file" accept="image/*" capture="environment" hidden>
+<canvas id="cv" hidden></canvas>
+
+<script>
+const $ = s => document.querySelector(s);
+const cam=$('#cam'), shot=$('#shot'), layer=$('#layer'), scan=$('#scan'), guide=$('#guide');
+const cv=$('#cv'), ctx=cv.getContext('2d',{willReadFrequently:true});
+const statusEl=$('#status'), dot=$('#dot'), errBox=$('#err'), shutter=$('#shutter');
+const sheet=$('#sheet'), sheetBody=$('#sheetBody');
+
+let stream=null, live=false, busy=false, liveTimer=null, lastBlocks=[];
+
+setTimeout(()=>$('#splash').classList.add('off'),1500);
+
+/* ---------------- estado ---------------- */
+function setStatus(t,kind){ statusEl.textContent=t; dot.className='dot'+(kind?' '+kind:''); }
+function showErr(title,msg){ errBox.innerHTML='<b>'+title+'</b>'+msg; errBox.classList.add('on'); }
+function hideErr(){ errBox.classList.remove('on'); }
+
+/* ---------------- câmera ---------------- */
+async function startCam(){
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} }, audio:false
+    });
+    cam.srcObject=stream; await cam.play();
+    setStatus('Pronto');
+  }catch(e){
+    setStatus('Câmera indisponível','err');
+    showErr('A câmera não abriu aqui',
+      'O navegador bloqueou o acesso (permissão negada, página sem HTTPS ou visualização em quadro restrito). Use o botão <b>Foto</b> — ele abre a câmera do celular e funciona do mesmo jeito. Abrindo o arquivo direto no Chrome/Safari do celular, o modo ao vivo funciona.');
+  }
+}
+startCam();
+
+/* ------- captura exatamente o que está visível (object-fit: cover) ------- */
+function grabVisible(src, sw, sh){
+  const r = document.getElementById('stage').getBoundingClientRect();
+  const scale = Math.max(r.width/sw, r.height/sh);
+  const vw = r.width/scale, vh = r.height/scale;      // região visível na fonte
+  const sx = (sw-vw)/2, sy = (sh-vh)/2;
+  const MAX = 1280;
+  const k = Math.min(1, MAX/Math.max(vw,vh));
+  cv.width = Math.round(vw*k); cv.height = Math.round(vh*k);
+  ctx.drawImage(src, sx, sy, vw, vh, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg',0.82);
+}
+
+/* ---------------- amostragem de cor ---------------- */
+function sample(box){
+  const x=Math.max(0,Math.floor(box[0]*cv.width)), y=Math.max(0,Math.floor(box[1]*cv.height));
+  const w=Math.max(2,Math.floor(box[2]*cv.width)), h=Math.max(2,Math.floor(box[3]*cv.height));
+  const d=ctx.getImageData(x,y,Math.min(w,cv.width-x),Math.min(h,cv.height-y)).data;
+  const hist=new Map();
+  for(let i=0;i<d.length;i+=4){
+    const key=((d[i]>>4)<<8)|((d[i+1]>>4)<<4)|(d[i+2]>>4);
+    const e=hist.get(key)||[0,0,0,0];
+    e[0]+=d[i];e[1]+=d[i+1];e[2]+=d[i+2];e[3]++;hist.set(key,e);
+  }
+  const arr=[...hist.values()].map(e=>({r:e[0]/e[3],g:e[1]/e[3],b:e[2]/e[3],n:e[3]}))
+                              .sort((a,b)=>b.n-a.n);
+  const bg=arr[0];
+  let ink=arr[1]||bg, best=-1;
+  for(const c of arr.slice(0,12)){
+    const dist=Math.hypot(c.r-bg.r,c.g-bg.g,c.b-bg.b);
+    const score=dist*Math.log(1+c.n);
+    if(dist>45 && score>best){best=score;ink=c;}
+  }
+  const hex=c=>'#'+[c.r,c.g,c.b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+  return {bg:hex(bg), ink:hex(ink)};
+}
+
+/* ---------------- API ---------------- */
+const PROMPT = `Você é um motor de OCR + tradução. Analise a imagem e devolve SOMENTE JSON, sem markdown, sem comentários.
+
+Formato:
+{"blocks":[{"en":"texto original","pt":"tradução em português do Brasil","box":[x,y,w,h],"lines":[[x,y,w,h]],"align":"left|center|right","weight":400,"family":"sans|serif|mono","caps":false}]}
+
+Regras:
+- Coordenadas normalizadas de 0 a 1 relativas à imagem inteira. "box" envolve o parágrafo todo; "lines" traz a caixa de cada linha visual.
+- Agrupe por bloco de texto (título, parágrafo, botão, legenda). Máximo de 10 blocos, priorize os maiores e mais centrais.
+- Traduza para português natural, mantendo o tom (formal, comercial, técnico). Não traduza nomes próprios, marcas, códigos ou siglas.
+- "weight": 300-800 estimando a espessura real. "family": aparência da fonte. "caps": true se o original está em CAIXA ALTA.
+- Se não houver texto em inglês legível, devolva {"blocks":[]}.`;
+
+const CFG = (()=>{ try{ return JSON.parse(localStorage.getItem('lentept')||'{}'); }catch(e){ return {}; } })();
+CFG.prov = CFG.prov||'auto'; CFG.model = CFG.model||'';
+function saveCfg(){ try{ localStorage.setItem('lentept',JSON.stringify(CFG)); }catch(e){} }
+
+async function ask(dataUrl){
+  const b64 = dataUrl.split(',')[1];
+
+  if(CFG.prov==='proxy'){
+    const r = await fetch(CFG.proxy,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({image:b64,prompt:PROMPT})});
+    if(!r.ok) throw new Error('proxy HTTP '+r.status+' — '+(await r.text()).slice(0,120));
+    const j = await r.json();
+    return j.text || j.result || JSON.stringify(j);
+  }
+
+  if(CFG.prov==='gemini'){
+    const model = CFG.model || 'gemini-2.5-flash';
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(CFG.key||'')}`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[
+        {inline_data:{mime_type:'image/jpeg',data:b64}},
+        {text:PROMPT}
+      ]}],generationConfig:{temperature:0,maxOutputTokens:2048}})
+    });
+    const j = await r.json();
+    if(!r.ok) throw new Error('Gemini '+r.status+' — '+((j.error&&j.error.message)||'').slice(0,140));
+    return (j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('\n');
+  }
+
+  // auto (dentro do Claude) e anthropic direto
+  const h = {'Content-Type':'application/json'};
+  if(CFG.prov==='anthropic'){
+    h['x-api-key']=CFG.key||''; h['anthropic-version']='2023-06-01';
+    h['anthropic-dangerous-direct-browser-access']='true';
+  }
+  const r = await fetch("https://api.anthropic.com/v1/messages",{
+    method:"POST", headers:h,
+    body: JSON.stringify({
+      model: CFG.model || "claude-sonnet-4-6", max_tokens:1000,
+      messages:[{role:"user",content:[
+        {type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},
+        {type:"text",text:PROMPT}
+      ]}]
+    })
+  });
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error('Anthropic '+r.status+' — '+((j.error&&j.error.message)||'').slice(0,140));
+  return (j.content||[]).map(c=>c.text||'').join('\n');
+}
+
+async function translateImage(dataUrl){
+  let txt;
+  try{ txt = await ask(dataUrl); }
+  catch(e){
+    if(e instanceof TypeError) throw new Error('A requisição nem saiu do navegador (CORS ou serviço sem chave). Toque em API no topo e configure.');
+    throw e;
+  }
+  txt = txt.replace(/```json|```/g,'').trim();
+  const s=txt.indexOf('{'), e2=txt.lastIndexOf('}');
+  if(s<0) throw new Error('Resposta sem JSON: '+txt.slice(0,90));
+  return JSON.parse(txt.slice(s,e2+1)).blocks||[];
+}
+
+/* ---------------- render ---------------- */
+const FAM={sans:'-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif',
+           serif:'Georgia,"Times New Roman",serif',
+           mono:'ui-monospace,"SF Mono",Menlo,Consolas,monospace'};
+
+function render(blocks){
+  layer.innerHTML='';
+  const R=document.getElementById('stage').getBoundingClientRect();
+  const px=b=>({x:b[0]*R.width, y:b[1]*R.height, w:b[2]*R.width, h:b[3]*R.height});
+
+  for(const b of blocks){
+    if(!b.box || !b.pt) continue;
+    const col = sample(b.box);
+    const lines = (b.lines&&b.lines.length) ? b.lines : [b.box];
+
+    // 1. cobre o texto original linha a linha
+    for(const L of lines){
+      const p=px(L), m=document.createElement('div');
+      m.className='mask';
+      m.style.cssText=`left:${p.x-2}px;top:${p.y-2}px;width:${p.w+4}px;height:${p.h+4}px;
+                       background:${col.bg};box-shadow:0 0 6px 5px ${col.bg}`;
+      layer.appendChild(m);
+    }
+
+    // 2. escreve a tradução na mesma caixa
+    const p=px(b.box), el=document.createElement('div');
+    el.className='tr';
+    const start = b.align==='center'?'center':(b.align==='right'?'flex-end':'flex-start');
+    el.style.cssText=`left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;
+      color:${col.ink};font-family:${FAM[b.family]||FAM.sans};font-weight:${b.weight||500};
+      text-align:${b.align||'left'};justify-content:${start};align-items:center;
+      text-transform:${b.caps?'uppercase':'none'}`;
+    const span=document.createElement('span');
+    span.style.width='100%';
+    span.textContent=b.pt;
+    el.appendChild(span);
+    layer.appendChild(el);
+
+    // 3. encaixa: parte da altura original da linha e reduz até caber
+    const lineH = p.h/lines.length;
+    let size = Math.min(lineH*0.82, p.h);
+    el.style.fontSize=size+'px';
+    let guard=0;
+    while((span.scrollHeight>p.h+1 || span.scrollWidth>p.w+1) && size>7 && guard++<40){
+      size *= 0.93; el.style.fontSize=size+'px';
+    }
+  }
+  layer.classList.add('on');
+}
+
+function fillSheet(blocks){
+  sheetBody.innerHTML = blocks.length
+    ? blocks.map(b=>`<div class="blk"><div class="en">${esc(b.en||'')}</div><div class="pt">${esc(b.pt||'')}</div></div>`).join('')
+    : '<p class="hint">Nenhum texto em inglês foi identificado nesse quadro. Aproxime mais, segure firme e garanta boa luz.</p>';
+}
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+/* ---------------- fluxo ---------------- */
+async function run(imgSource, sw, sh){
+  if(busy) return; busy=true; hideErr();
+  guide.classList.add('hide'); scan.classList.add('on');
+  setStatus('Lendo o texto','warn');
+  try{
+    const dataUrl = grabVisible(imgSource, sw, sh);
+    shot.src = dataUrl; shot.style.display='block';
+    const blocks = await translateImage(dataUrl);
+    lastBlocks = blocks;
+    render(blocks); fillSheet(blocks);
+    setStatus(blocks.length ? blocks.length+' bloco'+(blocks.length>1?'s':'')+' traduzido'+(blocks.length>1?'s':'') : 'Sem texto no quadro', blocks.length?'':'warn');
+  }catch(e){
+    setStatus('Falhou','err');
+    showErr('Não deu para traduzir esse quadro', 'Detalhe: '+e.message+'. Tente de novo com mais luz e o texto mais preenchendo a tela.');
+  }finally{
+    scan.classList.remove('on'); busy=false;
+    if(live) liveTimer=setTimeout(shootLive, 900);
+  }
+}
+
+function shootLive(){ if(live && stream && !busy) run(cam, cam.videoWidth, cam.videoHeight); }
+
+function reset(){
+  layer.classList.remove('on'); layer.innerHTML='';
+  shot.style.display='none'; guide.classList.remove('hide');
+  setStatus(stream?'Pronto':'Câmera indisponível', stream?'':'err');
+}
+
+shutter.addEventListener('click',()=>{
+  if(live){ // parar
+    live=false; clearTimeout(liveTimer); shutter.classList.remove('live');
+    reset(); return;
+  }
+  if(layer.classList.contains('on')){ reset(); return; }   // segundo toque volta pra câmera
+  if(!stream){ $('#file').click(); return; }
+  run(cam, cam.videoWidth, cam.videoHeight);
+});
+
+$('#mTap').addEventListener('click',()=>setMode(false));
+$('#mLive').addEventListener('click',()=>setMode(true));
+function setMode(on){
+  $('#mTap').setAttribute('aria-pressed',String(!on));
+  $('#mLive').setAttribute('aria-pressed',String(on));
+  live=on; clearTimeout(liveTimer); shutter.classList.toggle('live',on);
+  if(on){ if(!stream){ setMode(false); showErr('Contínuo precisa da câmera ao vivo','Sem acesso à câmera só dá para usar o modo Foto.'); return;} reset(); shootLive(); }
+  else { reset(); }
+}
+
+/* comparar com o original: segurar */
+let peek=null;
+['pointerdown'].forEach(ev=>layer.parentElement.addEventListener(ev,e=>{
+  if(!layer.classList.contains('on')) return;
+  peek=setTimeout(()=>layer.classList.add('peek'),180);
+}));
+['pointerup','pointercancel','pointerleave'].forEach(ev=>document.addEventListener(ev,()=>{
+  clearTimeout(peek); layer.classList.remove('peek');
+}));
+
+/* upload / câmera nativa */
+$('#btnUp').addEventListener('click',()=>$('#file').click());
+$('#file').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const img=new Image();
+  img.onload=()=>run(img,img.naturalWidth,img.naturalHeight);
+  img.src=URL.createObjectURL(f);
+  e.target.value='';
+});
+
+/* configuração */
+const cfgSheet=$('#cfg');
+function paintCfg(){
+  $('#cProv').value=CFG.prov; $('#cKey').value=CFG.key||'';
+  $('#cModel').value=CFG.model||''; $('#cProxy').value=CFG.proxy||'';
+  const p=CFG.prov;
+  $('#cModel').placeholder = p==='gemini'?'gemini-2.5-flash':'claude-sonnet-4-6';
+  $('#fKey').classList.toggle('off', p==='auto'||p==='proxy');
+  $('#fModel').classList.toggle('off', p==='proxy');
+  $('#fProxy').classList.toggle('off', p!=='proxy');
+}
+paintCfg();
+$('#cProv').addEventListener('change',e=>{CFG.prov=e.target.value;paintCfg();});
+$('#btnCfg').addEventListener('click',()=>{paintCfg();cfgSheet.classList.toggle('up');});
+$('#cSave').addEventListener('click',()=>{
+  CFG.key=$('#cKey').value.trim(); CFG.model=$('#cModel').value.trim(); CFG.proxy=$('#cProxy').value.trim();
+  saveCfg(); cfgSheet.classList.remove('up'); hideErr(); setStatus('Serviço salvo');
+});
+
+/* folha de texto */
+$('#btnList').addEventListener('click',()=>sheet.classList.toggle('up'));
+sheet.addEventListener('click',e=>{ if(e.target===sheet) sheet.classList.remove('up'); });
+
+window.addEventListener('resize',()=>{ if(lastBlocks.length && layer.classList.contains('on')) render(lastBlocks); });
+</script>
+</body>
+</html>
